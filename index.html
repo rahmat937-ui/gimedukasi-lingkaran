@@ -775,11 +775,54 @@
       </div>
 
       <div class="mt-4 flex flex-wrap justify-end gap-2.5">
+        <button onclick="openReflectionModal()" class="glass-btn font-bold text-xs sm:text-sm px-5 py-2.5 rounded-full text-emerald-700 border-emerald-200 bg-emerald-50/80">
+          Kirim Hasil & Refleksi
+        </button>
         <button onclick="exportElementToPDF('progressReportCard', 'Progres-Lingkaran-Arcade.pdf')" class="primary-pill text-white font-bold text-xs sm:text-sm px-5 py-2.5 rounded-full inline-flex items-center gap-2">
           <span>Unduh Laporan PDF</span>
         </button>
         <button onclick="closeModal('progressModal')" class="glass-btn font-bold text-xs sm:text-sm px-5 py-2.5 rounded-full text-slate-700">Tutup</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modal Refleksi Siswa & Kirim ke Database Google Spreadsheet -->
+  <div id="reflectionModal" class="modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm items-center justify-center p-4" onclick="backdropClose(event, 'reflectionModal')">
+    <div class="modal-card liquid-glass-strong rounded-[2rem] max-w-lg w-full p-6 sm:p-7 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">Refleksi KBC</span>
+          <h3 class="font-display text-xl font-extrabold text-slate-800 mt-1">Kirim Hasil Belajar</h3>
+        </div>
+        <button onclick="closeModal('reflectionModal')" class="glass-btn w-9 h-9 rounded-full font-bold text-slate-600" aria-label="Tutup">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 text-xs bg-sky-50/80 border border-sky-100 rounded-2xl p-3 mb-4">
+        <div><span class="text-slate-500 block">Nama / Kelas</span><strong id="syncPreviewIdentity" class="text-slate-800">-</strong></div>
+        <div><span class="text-slate-500 block">Waktu Pengerjaan</span><strong id="syncPreviewDuration" class="text-sky-700">-</strong></div>
+        <div><span class="text-slate-500 block">Skor Saat Ini</span><strong id="syncPreviewScore" class="text-indigo-700">0 Poin</strong></div>
+        <div><span class="text-slate-500 block">Level Tuntas</span><strong id="syncPreviewLevels" class="text-emerald-700">0 / 3</strong></div>
+      </div>
+
+      <form id="reflectionForm" onsubmit="submitResultToSpreadsheet(event)" class="space-y-3">
+        <div>
+          <label for="reflectionInput" class="block text-sm font-bold text-slate-700 mb-1.5">
+            Refleksi Belajarmu Hari Ini
+          </label>
+          <textarea id="reflectionInput" rows="4" required
+            placeholder="Ceritakan bagian mana yang paling seru, konsep lingkaran apa yang sudah kamu pahami, atau apa yang masih ingin kamu pelajari lagi..."
+            class="w-full px-4 py-3 rounded-2xl bg-white/85 border border-slate-200 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100 outline-none text-sm text-slate-800 resize-none transition"></textarea>
+        </div>
+
+        <div id="syncStatusBox" class="hidden rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold"></div>
+
+        <div class="flex flex-wrap justify-end gap-2.5 pt-1">
+          <button type="button" onclick="closeModal('reflectionModal')" class="glass-btn rounded-full px-5 py-2.5 text-sm font-bold text-slate-700">Nanti Saja</button>
+          <button id="submitSyncBtn" type="submit" class="primary-pill rounded-full px-6 py-2.5 text-sm font-display font-bold text-white inline-flex items-center gap-2">
+            <span>Kirim ke Guru</span>
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -866,8 +909,11 @@
     ---------------------------------------------------------------- */
     const STORAGE_KEY = 'lingkaran_arcade_kbc_v1';
 
+    // URL WEB APP GOOGLE APPS SCRIPT ANDA:
+    const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxZBEll-xBcyBH3Xfvzsl-DmpL7625dNeoo8cv3fF5YeH_2KdS7KCrEX-b5bQKhBb1Z/exec';
+
     const AVATARS = [
-      { id: 'star', name: 'Bintang Kuning', emoji: '⭐', color: '#facc15', accent: '#fef08a' },
+      { id: 'star', name: 'Bintang Kuning', emoji: '⭐', color: '#fbbf24', accent: '#fde68a' },
       { id: 'comet', name: 'Komet Biru', emoji: '🚀', color: '#38bdf8', accent: '#bae6fd' },
       { id: 'gem', name: 'Permata Hijau', emoji: '💎', color: '#34d399', accent: '#a7f3d0' },
       { id: 'orb', name: 'Lentera Ungu', emoji: '🔮', color: '#a78bfa', accent: '#ddd6fe' }
@@ -1025,6 +1071,9 @@
       correctAnswers: 0,
       totalAttempts: 0,
       visitedWelcome: false,
+      startedAt: null,
+      reflection: '',
+      lastSyncedAt: null,
       leaderboard: [
         { name: 'Aulia (Contoh)', cls: 'XI', score: 420 },
         { name: 'Fajar (Contoh)', cls: 'XI', score: 360 }
@@ -1191,6 +1240,7 @@
 
       appState.studentName = name;
       appState.studentClass = cls;
+      if (!appState.startedAt) appState.startedAt = Date.now();
       saveState();
       sfxCorrect();
       updateWelcomeInfo();
@@ -1834,14 +1884,14 @@
         allDone ? '🏆' : '🎉',
         allDone ? 'Selamat! Semua Misi Tuntas!' : `Level ${currentLevelIdx + 1} Berhasil!`,
         allDone
-          ? 'Luar biasa! Kamu telah menyalakan kembali seluruh lentera lingkaran Gorontalo. Sertifikat Penghargaanmu sudah siap diunduh!'
+          ? 'Luar biasa! Kamu telah menyalakan kembali seluruh lentera lingkaran Gorontalo. Yuk isi refleksi singkat untuk mengirim hasil belajarmu ke guru!'
           : 'Langkah yang hebat! Setiap usaha yang kamu lakukan dengan sungguh-sungguh membuahkan hasil indah.',
         null,
-        allDone ? 'Buka Sertifikat' : 'Kembali ke Peta Level',
+        allDone ? 'Isi Refleksi & Kirim' : 'Kembali ke Peta Level',
         () => {
           if (allDone) {
             showGameLobby();
-            openCertificateModal();
+            openReflectionModal();
           } else {
             showGameLobby();
           }
@@ -1981,11 +2031,95 @@
       openModal('certModal');
     }
 
-    async function exportElementToPNG(elementId, filename) {
-      if (typeof html2canvas === 'undefined') {
-        window.print();
+    function getDurationText() {
+      if (!appState.startedAt) return '00 menit 00 detik';
+      const totalSec = Math.max(0, Math.floor((Date.now() - appState.startedAt) / 1000));
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${String(mins).padStart(2, '0')} menit ${String(secs).padStart(2, '0')} detik`;
+    }
+
+    function openReflectionModal() {
+      closeModal('progressModal');
+      document.getElementById('syncPreviewIdentity').textContent = `${appState.studentName || '-'} (${appState.studentClass || '-'})`;
+      document.getElementById('syncPreviewDuration').textContent = getDurationText();
+      document.getElementById('syncPreviewScore').textContent = `${appState.score} Poin`;
+      document.getElementById('syncPreviewLevels').textContent = `${appState.completedLevels.length} / ${LEVELS.length}`;
+      document.getElementById('reflectionInput').value = appState.reflection || '';
+
+      const statusBox = document.getElementById('syncStatusBox');
+      statusBox.classList.add('hidden');
+      openModal('reflectionModal');
+    }
+
+    async function submitResultToSpreadsheet(e) {
+      e.preventDefault();
+      const reflection = document.getElementById('reflectionInput').value.trim();
+      if (!reflection) return;
+
+      appState.reflection = reflection;
+      saveState();
+
+      const statusBox = document.getElementById('syncStatusBox');
+      const submitBtn = document.getElementById('submitSyncBtn');
+      const durationText = getDurationText();
+
+      if (!GAS_WEB_APP_URL || GAS_WEB_APP_URL.includes('GANTI_DENGAN_ID_DEPLOYMENT_ANDA')) {
+        statusBox.className = 'rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold bg-amber-50 border border-amber-200 text-amber-800';
+        statusBox.textContent = 'Refleksi tersimpan lokal. URL Web App Google Apps Script belum dipasang di kode frontend.';
+        statusBox.classList.remove('hidden');
         return;
       }
+
+      const payload = {
+        nama: appState.studentName || '-',
+        kelas: appState.studentClass || '-',
+        waktuPengerjaan: durationText,
+        skor: appState.score,
+        levelTuntas: `${appState.completedLevels.length} / ${LEVELS.length}`,
+        jawabanBenar: appState.correctAnswers,
+        totalPercobaan: appState.totalAttempts,
+        refleksi: reflection
+      };
+
+      submitBtn.disabled = true;
+      submitBtn.classList.add('opacity-70');
+      submitBtn.innerHTML = '<span>Mengirim...</span>';
+
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+        if (result.status === 'success') {
+          appState.lastSyncedAt = new Date().toISOString();
+          saveState();
+          sfxCorrect();
+          statusBox.className = 'rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold bg-emerald-50 border border-emerald-200 text-emerald-800';
+          statusBox.textContent = 'Berhasil! Hasil belajarmu dan refleksi sudah tersimpan di Spreadsheet guru.';
+          statusBox.classList.remove('hidden');
+          setTimeout(() => {
+            closeModal('reflectionModal');
+            if (appState.completedLevels.length >= LEVELS.length) openCertificateModal();
+          }, 1200);
+        } else {
+          throw new Error(result.message || 'Gagal menyimpan');
+        }
+      } catch (err) {
+        statusBox.className = 'rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-semibold bg-rose-50 border border-rose-200 text-rose-700';
+        statusBox.textContent = 'Koneksi sedang terkendala. Data tetap aman tersimpan di perangkatmu, silakan coba kirim ulang saat sinyal stabil.';
+        statusBox.classList.remove('hidden');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.classList.remove('opacity-70');
+        submitBtn.innerHTML = '<span>Kirim ke Guru</span>';
+      }
+    }
+
+    async function exportElementToPNG(elementId, filename) {
+      if (typeof html2canvas === 'undefined') return;
       const el = document.getElementById(elementId);
       const canvasOut = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' });
       const link = document.createElement('a');
